@@ -1,0 +1,7 @@
+/build/
+/.fastc/
+*.o
+*.a
+*.so
+*.dylib
+.DS_Store

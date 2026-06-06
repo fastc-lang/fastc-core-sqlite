@@ -1,0 +1,51 @@
+// fastc-core-sqlite — SQLite bindings for fastC.
+//
+// This is the public source of `mod sqlite`. v1.0 ships the same
+// surface in the fastC compiler's built-in prelude, so until the
+// `fastc add` flow lands (stage 1.7's vendor-package consumption
+// path) this file is documentation + a stable home for the API.
+//
+// Surface:
+//
+//   use sqlite::Db;            // opaque
+//   use sqlite::Cursor;        // opaque
+//   use sqlite::Row;           // opaque
+//   use sqlite::SqliteError;   // CannotOpen | SyntaxError
+//                              //   | BindFailed | BusyOrLocked
+//                              //   | Other(i32)
+//
+//   use sqlite::open;     // (Str, ref(CapFsWrite)) -> res(Db, _)
+//   use sqlite::exec;     // (ref(Db), Str) -> res(i32, _)
+//   use sqlite::query;    // (ref(Db), Str) -> res(Cursor, _)
+//   use sqlite::next;     // (mref(Cursor)) -> opt(Row)
+//   use sqlite::get_int;  // (ref(Row), i32) -> i64
+//   use sqlite::get_text; // (ref(Row), i32) -> Str
+//   use sqlite::close;    // (Db) -> void
+//
+// Capability policy: `open` takes `ref(CapFsWrite)` because
+// SQLite writes a rollback journal / WAL file even when the
+// caller only issues SELECTs. The cap gate lives at `open` so
+// the rest of the surface stays parameter-free.
+//
+// SQL injection: use `?` placeholders. Never concatenate user
+// input into the SQL string. Typed bind APIs (`bind_int`,
+// `bind_text`) follow in a later slice; until then validate and
+// quote at the boundary with `text::escape_sql_literal`.
+//
+// Requires system libsqlite3 at link time:
+//   macOS:        brew install sqlite3
+//   Debian:       apt install libsqlite3-dev
+//   Alpine:       apk add sqlite-dev
+//
+// The build driver appends `-lsqlite3` whenever a module in the
+// program imports `sqlite::*`.
+
+// The implementation currently lives in the fastC prelude
+// (crates/fastc/src/prelude.rs `mod sqlite { ... }`) and is
+// backed by `runtime/sqlite_shim.h`, a small opaque-pointer
+// wrapper over the system `sqlite3.h`. Pulling both the fastC
+// surface and the C shim inline here is a packaging task
+// scheduled for the post-cutover sprint alongside the
+// `fastc add` vendor-consumption flow. The public API is final
+// — only *where the bytes live* changes when this repo becomes
+// installable.
