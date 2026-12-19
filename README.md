@@ -1,26 +1,25 @@
 # fastc-core-sqlite
 
+> **Not implemented yet.** Planned for a 1.x release; track [fastc-lang/fastC#65](https://github.com/fastc-lang/fastC/issues/65). There is no `sqlite` module in the fastC compiler or its prelude, and this repository contains no code (`src/lib.fc` is comments only, and so is the `v0.1.0` release). The API below is a design plan, not a shipped surface.
+>
+> *Correction (2026-12-19): earlier versions of this README said the implementation shipped in the fastC v1.0 prelude. It did not.*
+
 SQLite bindings for fastC — FFI to system libsqlite3.
 
-Part of the fastc-core launch set. **The implementation currently ships
-inside the fastC compiler's built-in prelude** — every fastC v1.0
-program already gets `use sqlite::*` for free. This repository is the
-public home for the module's API and will become installable via
-`fastc add github.com/Skelf-Research/fastc-core-sqlite` once stage 1.7's
-vendor-consumption flow completes the loop.
+## Will require
 
-## Requires
-
-System libsqlite3 at link time.
+System libsqlite3 at link time, once implemented.
 
 - macOS: `brew install sqlite3`
 - Debian / Ubuntu: `apt install libsqlite3-dev`
 - Alpine: `apk add sqlite-dev`
 
-The fastC build driver passes `-lsqlite3` to the linker when any
-module in the program imports `sqlite::*`.
+The plan is for the fastC build driver to pass `-lsqlite3` to the
+linker when a program imports `sqlite::*`. It does not do this today.
 
-## Surface
+## Planned API
+
+Design intent only. None of these functions exist yet, and the signatures may change before they ship.
 
 ```fc
 use sqlite::Db;            // opaque — open database handle
@@ -59,7 +58,9 @@ Parameter binding uses `?` placeholders inline in the SQL string.
 A future slice adds typed bind APIs (`bind_int`, `bind_text`, …) for
 prepared statements that are reused across calls.
 
-## Example
+## Planned usage
+
+Illustrative only: this does not compile today.
 
 ```fc
 use sqlite::open;
@@ -94,7 +95,7 @@ fn main() -> i32 {
 }
 ```
 
-## Capability policy
+## Capability policy (planned)
 
 `open` requires `ref(CapFsWrite)` — never `CapFsRead`. SQLite
 writes to a rollback journal (or WAL) file *even for read-only
@@ -105,22 +106,19 @@ gate trips at `open`, not at `exec`. The `:memory:` path takes
 the same cap for surface uniformity — a future refinement may
 admit a no-cap in-memory open once the threat model is settled.
 
-## SQL injection safety
+## SQL injection safety (planned guidance)
 
 Never concatenate user input into the SQL string. Use `?`
 placeholders and bind values via the (forthcoming) typed bind
-APIs, or — until those land — validate and quote inputs at the
-boundary with `text::escape_sql_literal`. String-built SQL is the
+APIs, or validate and quote inputs at the boundary. (No escaping
+helper exists in fastC today.) String-built SQL is the
 single largest class of CVEs against database-backed services;
-the fastC review rubric treats inline interpolation of
-unvalidated input into `exec`/`query` as a hard failure.
+treat inline interpolation of unvalidated input into
+`exec`/`query` as a hard failure in review.
 
 ## Status
 
-`v0.1.0 — preview.` API is final; the FFI bindings and the small
-`runtime/sqlite_shim.h` opaque-pointer wrapper land in the
-post-cutover sprint. Until then, the same API is available in
-every fastC v1.0 program via the built-in prelude.
+**Not implemented.** The `v0.1.0` tag and release contain no code. Planned for a 1.x release; track [fastc-lang/fastC#65](https://github.com/fastc-lang/fastC/issues/65).
 
 ## License
 

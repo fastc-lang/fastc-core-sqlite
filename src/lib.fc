@@ -1,9 +1,8 @@
 // fastc-core-sqlite — SQLite bindings for fastC.
 //
-// This is the public source of `mod sqlite`. v1.0 ships the same
-// surface in the fastC compiler's built-in prelude, so until the
-// `fastc add` flow lands (stage 1.7's vendor-package consumption
-// path) this file is documentation + a stable home for the API.
+// STATUS: NOT IMPLEMENTED. There is no `mod sqlite` anywhere in fastC yet,
+// in this file or in the compiler prelude. The surface below is a design plan.
+// Planned for a 1.x release; track fastc-lang/fastC#65.
 //
 // Surface:
 //
@@ -40,12 +39,5 @@
 // The build driver appends `-lsqlite3` whenever a module in the
 // program imports `sqlite::*`.
 
-// The implementation currently lives in the fastC prelude
-// (crates/fastc/src/prelude.rs `mod sqlite { ... }`) and is
-// backed by `runtime/sqlite_shim.h`, a small opaque-pointer
-// wrapper over the system `sqlite3.h`. Pulling both the fastC
-// surface and the C shim inline here is a packaging task
-// scheduled for the post-cutover sprint alongside the
-// `fastc add` vendor-consumption flow. The public API is final
-// — only *where the bytes live* changes when this repo becomes
-// installable.
+// Nothing is implemented yet: not here, and not in the compiler prelude.
+// The surface above is the plan and may change before it ships.
