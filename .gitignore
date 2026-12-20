@@ -1,7 +1,10 @@
-/build/
-/.fastc/
+build/
+.fastc/
 *.o
 *.a
 *.so
 *.dylib
+*.db
 .DS_Store
+# Path-dependency lockfiles of the test programs carry no hash.
+tests/*/fastc.lock

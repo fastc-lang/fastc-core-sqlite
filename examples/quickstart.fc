@@ -1,0 +1,80 @@
+// fastc-core-sqlite quickstart. In a project created with `fastc new`:
+//
+//   fastc add https://github.com/fastc-lang/fastc-core-sqlite --name sqlite
+//   cp quickstart.fc src/main.fc
+//   fastc run --cflags=-lsqlite3
+//
+// Prints the two users and exits 0.
+
+mod sqlite;
+
+use sqlite::Db;
+use sqlite::Stmt;
+use sqlite::SqlError;
+use io::println;
+
+fn insert_user(db: ref(Db), name: raw(u8)) -> res(bool, SqlError) {
+    let r: res(Stmt, SqlError) = sqlite::prepare(db, cstr("INSERT INTO users (name) VALUES (?)"));
+    if let err(e) = r {
+        return err(e);
+    }
+    if let ok(s) = r {
+        let v: Str = str::from_cstr(name);
+        let b: res(bool, SqlError) = sqlite::bind_text(addrm(s), 1, addr(v));
+        str::dispose(addrm(v));
+        if let err(e) = b {
+            sqlite::finalize(addrm(s));
+            return err(e);
+        }
+        let done: res(bool, SqlError) = sqlite::step(addrm(s));
+        sqlite::finalize(addrm(s));
+        if let err(e) = done {
+            return err(e);
+        }
+    }
+    return ok(true);
+}
+
+fn print_users(db: ref(Db)) -> i32 {
+    let r: res(Stmt, SqlError) = sqlite::prepare(db, cstr("SELECT id, name FROM users ORDER BY id"));
+    let rows: i32 = 0;
+    if let ok(s) = r {
+        let more: bool = true;
+        while (more) {
+            more = false;
+            if let ok(row) = sqlite::step(addrm(s)) {
+                more = row;
+            }
+            if (more) {
+                let name: Str = sqlite::column_text(addr(s), 1);
+                str::write_line(addr(name));
+                str::dispose(addrm(name));
+                rows = (rows + 1);
+            }
+        }
+        sqlite::finalize(addrm(s));
+    }
+    return rows;
+}
+
+fn main() -> i32 {
+    let opened: res(Db, SqlError) = sqlite::open_memory();
+    if let err(e) = opened {
+        println(sqlite::error_message(e));
+        return 1;
+    }
+    if let ok(db) = opened {
+        if let err(e) = sqlite::exec(addr(db), cstr("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")) {
+            println(sqlite::last_message(addr(db)));
+            return 1;
+        }
+        discard(insert_user(addr(db), cstr("ada")));
+        discard(insert_user(addr(db), cstr("grace")));
+        let n: i32 = print_users(addr(db));
+        sqlite::close(addrm(db));
+        if (n != 2) {
+            return 1;
+        }
+    }
+    return 0;
+}

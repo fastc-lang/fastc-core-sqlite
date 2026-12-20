@@ -1,124 +1,165 @@
 # fastc-core-sqlite
 
-> **Not implemented yet.** Planned for a 1.x release; track [fastc-lang/fastC#65](https://github.com/fastc-lang/fastC/issues/65). There is no `sqlite` module in the fastC compiler or its prelude, and this repository contains no code (`src/lib.fc` is comments only, and so is the `v0.1.0` release). The API below is a design plan, not a shipped surface.
+> **Status: installable (preview, 0.2.0).** `src/lib.fc` is a real package: FFI bindings to the system libsqlite3 with a safe, contract-checked layer on top. Add it with `fastc add`; it is not part of the compiler prelude. CI builds and runs it against the latest fastC release on every push and weekly. It has not been through the fastc-core audit cycle yet, and the API may change before 1.0.
 >
-> *Correction (2026-12-19): earlier versions of this README said the implementation shipped in the fastC v1.0 prelude. It did not.*
+> *Correction (2026-12-19): earlier versions of this README said the implementation shipped in the fastC v1.0 prelude. It did not; this package is the first implementation.*
 
-SQLite bindings for fastC — FFI to system libsqlite3.
+## Requirements
 
-## Will require
+- fastC 1.3 or later.
+- libsqlite3 3.37 or later with its development files, at link time:
+  - Debian / Ubuntu: `apt install libsqlite3-dev`
+  - Fedora: `dnf install sqlite-devel`
+  - Alpine: `apk add sqlite-dev`
+  - macOS: ships with the system (`brew install sqlite` for a newer one)
 
-System libsqlite3 at link time, once implemented.
+## Install
 
-- macOS: `brew install sqlite3`
-- Debian / Ubuntu: `apt install libsqlite3-dev`
-- Alpine: `apk add sqlite-dev`
-
-The plan is for the fastC build driver to pass `-lsqlite3` to the
-linker when a program imports `sqlite::*`. It does not do this today.
-
-## Planned API
-
-Design intent only. None of these functions exist yet, and the signatures may change before they ship.
-
-```fc
-use sqlite::Db;            // opaque — open database handle
-use sqlite::Cursor;        // opaque — active query cursor
-use sqlite::Row;           // opaque — one row from a result set
-use sqlite::SqliteError;   // CannotOpen | SyntaxError | BindFailed
-                           //           | BusyOrLocked | Other(i32)
-
-use sqlite::open;
-// (path: Str, cap: ref(CapFsWrite)) -> res(Db, SqliteError)
-
-use sqlite::exec;
-// (db: ref(Db), sql: Str) -> res(i32, SqliteError)
-//   returns the number of rows affected
-
-use sqlite::query;
-// (db: ref(Db), sql: Str) -> res(Cursor, SqliteError)
-//   starts a SELECT; advance with `next`
-
-use sqlite::next;
-// (cursor: mref(Cursor)) -> opt(Row)
-//   None when the result set is exhausted
-
-use sqlite::get_int;
-// (row: ref(Row), col: i32) -> i64
-
-use sqlite::get_text;
-// (row: ref(Row), col: i32) -> Str
-
-use sqlite::close;
-// (db: Db) -> void
-//   explicit cleanup; required before program exit
+```bash
+fastc add https://github.com/fastc-lang/fastc-core-sqlite --name sqlite
 ```
 
-Parameter binding uses `?` placeholders inline in the SQL string.
-A future slice adds typed bind APIs (`bind_int`, `bind_text`, …) for
-prepared statements that are reused across calls.
+`--name sqlite` sets the module name you import (`mod sqlite;`). A module
+name cannot contain `-`, so on fastC 1.3 the default dependency name
+`fastc-core-sqlite` cannot be imported; from fastC 1.4 it can, as
+`mod fastc_core_sqlite;`.
 
-## Planned usage
+The package declares `link_libs = ["sqlite3"]`. fastC 1.4 and later link
+it automatically; fastC 1.3 ignores `link_libs`, so link explicitly there:
 
-Illustrative only: this does not compile today.
+```bash
+fastc run --cflags=-lsqlite3
+fastc build --cc --cflags=-lsqlite3
+```
 
-```fc
-use sqlite::open;
-use sqlite::exec;
-use sqlite::query;
-use sqlite::next;
-use sqlite::get_int;
-use sqlite::get_text;
-use sqlite::close;
-use caps::init;
+## Example
+
+```c
+mod sqlite;
+use sqlite::Db;
+use sqlite::Stmt;
+use sqlite::SqlError;
 use io::println;
 
 fn main() -> i32 {
-    let bundle: Caps = init();
-    let db: Db = open(":memory:", addr(bundle.fs_write))?;
-
-    exec(addr(db), "CREATE TABLE users (id INTEGER, name TEXT)")?;
-    exec(addr(db), "INSERT INTO users VALUES (1, 'ada')")?;
-
-    let mut cur: Cursor = query(addr(db), "SELECT id, name FROM users")?;
-    loop {
-        match next(mref(cur)) {
-            Some(row) => {
-                println(get_text(addr(row), 1));
+    let opened: res(Db, SqlError) = sqlite::open_memory();
+    if let ok(db) = opened {
+        discard(sqlite::exec(addr(db), cstr("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")));
+        let ins: res(Stmt, SqlError) = sqlite::prepare(addr(db), cstr("INSERT INTO users (name) VALUES (?)"));
+        if let ok(s) = ins {
+            let name: Str = str::from_cstr(cstr("ada"));
+            discard(sqlite::bind_text(addrm(s), 1, addr(name)));
+            if let err(e) = sqlite::step(addrm(s)) {
+                println(sqlite::last_message(addr(db)));
             }
-            None => break,
+            str::dispose(addrm(name));
+            sqlite::finalize(addrm(s));
         }
+        sqlite::close(addrm(db));
+        return 0;
     }
-
-    close(db);
-    return 0;
+    return 1;
 }
 ```
 
-## Capability policy (planned)
+A complete program that inserts rows and reads them back is
+[`examples/quickstart.fc`](examples/quickstart.fc).
 
-`open` requires `ref(CapFsWrite)` — never `CapFsRead`. SQLite
-writes to a rollback journal (or WAL) file *even for read-only
-queries* the moment a transaction needs durability or another
-connection touches the database. A handle that can only read the
-filesystem cannot honour the engine's invariants, so the cap
-gate trips at `open`, not at `exec`. The `:memory:` path takes
-the same cap for surface uniformity — a future refinement may
-admit a no-cap in-memory open once the threat model is settled.
+## API
 
-## SQL injection safety (planned guidance)
+`Db`, `Stmt` and `SqlError` are structs; import them with `use sqlite::Db;`
+and so on. Statements and databases are released explicitly (`finalize`,
+`close`). Every fallible call returns `res(T, SqlError)`; inspect it with
+`if let ok(v) = ...` / `if let err(e) = ...`.
 
-Never concatenate user input into the SQL string. Use `?`
-placeholders and bind values via the (forthcoming) typed bind
-APIs, or validate and quote inputs at the boundary. (No escaping
-helper exists in fastC today.) String-built SQL is the
-single largest class of CVEs against database-backed services;
-treat inline interpolation of unvalidated input into
-`exec`/`query` as a hard failure in review.
+| Function | Signature | Notes |
+|---|---|---|
+| `open` | `(ref(CapFsRead), ref(CapFsWrite), path: ref(Str)) -> res(Db, SqlError)` | Read-write, creates the file. Empty path or a NUL byte: SQLITE_CANTOPEN (14). |
+| `open_memory` | `() -> res(Db, SqlError)` | Private in-memory database; no capability (see below). |
+| `close` | `(mref(Db)) -> void` | Live statements keep the connection open until they are finalized. |
+| `exec` | `(ref(Db), sql: raw(u8)) -> res(i64, SqlError)` | One or more `;`-separated statements; returns rows changed. |
+| `prepare` | `(ref(Db), sql: raw(u8)) -> res(Stmt, SqlError)` | First statement only. |
+| `bind_i64` / `bind_f64` / `bind_null` | `(mref(Stmt), index: i32, ...) -> res(bool, SqlError)` | Index from 1; past the last parameter: SQLITE_RANGE (25). |
+| `bind_text` | `(mref(Stmt), index: i32, ref(Str)) -> res(bool, SqlError)` | SQLite copies the bytes. |
+| `bind_blob` | `(mref(Stmt), index: i32, ref(Vec[u8])) -> res(bool, SqlError)` | SQLite copies the bytes; an empty vector is a zero-length blob, not NULL. |
+| `step` | `(mref(Stmt)) -> res(bool, SqlError)` | `ok(true)`: a row is ready. `ok(false)`: done. |
+| `reset` / `clear_bindings` | `(mref(Stmt))` | Rerun a statement / set its parameters to NULL. |
+| `column_count` / `parameter_count` | `(ref(Stmt)) -> i32` | |
+| `column_type` / `column_is_null` | `(ref(Stmt), col: i32) -> i32` / `bool` | 1 INTEGER, 2 FLOAT, 3 TEXT, 4 BLOB, 5 NULL. Columns from 0. |
+| `column_i64` / `column_f64` | `(ref(Stmt), col: i32) -> i64` / `f64` | SQLite's conversion rules; NULL reads as 0. |
+| `column_text` | `(ref(Stmt), col: i32) -> Str` | A copy you own (`str::dispose`). NULL reads as empty. |
+| `column_blob` | `(ref(Stmt), col: i32) -> Vec[u8]` | A copy you own (`vec::release`). |
+| `finalize` | `(mref(Stmt)) -> void` | |
+| `changes` / `last_insert_rowid` | `(ref(Db)) -> i64` | |
+| `error_code` / `primary_code` | `(SqlError) -> i32` | Extended code (2067) / primary code (19). |
+| `error_message` | `(SqlError) -> raw(u8)` | Generic text, e.g. "constraint failed". |
+| `last_message` | `(ref(Db)) -> raw(u8)` | Detailed text, e.g. "UNIQUE constraint failed: users.name". |
 
-## Status
+### Contracts
 
-**Not implemented.** The `v0.1.0` tag and release contain no code. Planned for a 1.x release; track [fastc-lang/fastC#65](https://github.com/fastc-lang/fastC/issues/65).
+SQLite leaves several misuses undefined. Here they are `@requires`
+contracts, checked at run time (in `--release` too), so a mistake stops
+the program with `contract violated: ...` instead of reading garbage:
+
+- reading a column when the last `step` did not return a row;
+- a column index outside `0 .. column_count`;
+- using a statement after `finalize`, or a database after `close`;
+- a parameter index below 1.
+
+[`tests/contracts`](tests/contracts) runs each of these and checks that
+it aborts.
+
+The handles are plain structs and the checks read the copy you pass: a
+copy of a `Stmt` made before `finalize` still reads as live. Keep one copy
+of each handle.
+
+## Capabilities
+
+- `open` takes `ref(CapFsRead)` and `ref(CapFsWrite)`. SQLite reads the
+  database file and writes it and its rollback journal or WAL files.
+  There is no read-only `open`: a read-only connection to a WAL database
+  can still create the `-wal` and `-shm` files.
+- `open_memory` takes no capability. That holds because every connection
+  this package opens sets `SQLITE_LIMIT_ATTACHED` to 0, so SQL cannot
+  reach other files through `ATTACH` or `VACUUM INTO` (both fail with
+  "too many attached databases"; the tests check this). `open_memory`
+  also sets `PRAGMA temp_store = MEMORY`; SQL that sets `temp_store` back
+  to `FILE` can make SQLite spill large sorts to anonymous temporary
+  files.
+- `load_extension()` is off by default in SQLite and this package never
+  turns it on.
+
+`fastc add` shows the capabilities it finds in the package source
+(`CapFsRead`, `CapFsWrite`, and `Caps` from the test programs) and, from
+fastC 1.4, the library it links (`sqlite3`).
+
+## SQL injection
+
+SQL text is a C string (`cstr("...")`), meant for literals. Put values in
+`?` placeholders and bind them with `bind_*`; never build SQL from input.
+
+## Tests
+
+```bash
+cd tests/api && fastc run --cflags=-lsqlite3       # 49 checks; exit code = failures
+cd tests/contracts && fastc run --cflags=-lsqlite3 -- column-before-step   # must abort
+```
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) installs the
+latest fastC release (cosign-verified), checks that `src/lib.fc` has code,
+type-checks and format-checks it, runs both test programs, and builds and
+runs `examples/quickstart.fc` in a fresh project made with `fastc new` and
+`fastc add`.
+
+## Implementation notes
+
+- Handles are `rawm(u8)` on the fastC side. No SQLite header is included;
+  the `extern "C"` block in `src/lib.fc` is the binding.
+- `bind_text` and `bind_blob` pass `SQLITE_TRANSIENT` (the integer -1) as
+  the destructor, declared `isize` because fastC cannot make a function
+  pointer from an integer. Every fastC target passes pointers and
+  pointer-sized integers the same way.
+- Connections report extended result codes.
 
 ## License
 

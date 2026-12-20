@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, so a new fastC release that breaks the package shows up here.
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # fastc-lang/fastC#65: a package whose src/lib.fc is only comments
+  # must not pass CI.
+  lib-has-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: src/lib.fc contains code, not only comments
+        run: |
+          code=$(grep -cvE '^[[:space:]]*((//|/\*|\*).*)?$' src/lib.fc || true)
+          pub=$(grep -cE '^[[:space:]]*pub[[:space:]]+(fn|use|struct|enum)[[:space:]]' src/lib.fc || true)
+          echo "src/lib.fc: $code code lines, $pub public items"
+          if [ "$code" -eq 0 ] || [ "$pub" -eq 0 ]; then
+            echo "::error file=src/lib.fc::src/lib.fc has no code or no public items; this package would vendor nothing"
+            exit 1
+          fi
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # The documented install recipe (fastC docs, getting-started/installation):
+      # download the latest release, verify SHA256SUMS with cosign against
+      # fastC's release workflow identity, then check the binary's hash.
+      - name: Install the latest fastC release (cosign-verified)
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)   asset=fastc-linux-x86_64 ;;
+            Linux-ARM64) asset=fastc-linux-aarch64 ;;
+            macOS-ARM64) asset=fastc-macos-aarch64 ;;
+            macOS-X64)   asset=fastc-macos-x86_64 ;;
+            *) echo "::error::no fastC release asset for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          tag=$(gh release view -R fastc-lang/fastC --json tagName --jq .tagName)
+          dir="$RUNNER_TEMP/fastc"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          gh release download "$tag" -R fastc-lang/fastC -p "$asset" -p SHA256SUMS -p SHA256SUMS.sigstore.json
+          cosign verify-blob SHA256SUMS \
+            --bundle SHA256SUMS.sigstore.json --new-bundle-format \
+            --certificate-identity-regexp '^https://github.com/fastc-lang/fastC/\.github/workflows/release\.yml@refs/tags/v.+$' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          grep -E "  ${asset}\$" SHA256SUMS > asset.sha256
+          if command -v sha256sum >/dev/null; then sha256sum -c asset.sha256; else shasum -a 256 -c asset.sha256; fi
+          install -m 755 "$asset" bin/fastc
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "Installed fastC $tag ($asset)"
+
+      - name: Install libsqlite3
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libsqlite3-dev
+
+      - name: fastc version
+        run: fastc --version
+
+      - name: Type-check and format-check src/lib.fc
+        run: |
+          fastc check src/lib.fc
+          fastc fmt --check src/lib.fc
+
+      - name: API tests
+        working-directory: tests/api
+        run: fastc run --cflags=-lsqlite3
+
+      - name: Contract tests (each misuse must abort with a contract violation)
+        working-directory: tests/contracts
+        run: |
+          set +e -uo pipefail
+          fastc build --cc --cflags=-lsqlite3
+          for c in column-before-step column-out-of-range column-after-done \
+                   step-after-finalize double-close bind-index-zero; do
+            ./build/main "$c" > out.txt 2>&1
+            rc=$?
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || ! grep -q "contract violated" out.txt; then
+              echo "::error::case $c did not stop on a contract violation (exit $rc)"
+              cat out.txt
+              exit 1
+            fi
+            echo "ok   $c: $(grep -o 'contract violated.*' out.txt)"
+          done
+
+      - name: fastc add this package into a new project and run the quickstart
+        run: |
+          set -euo pipefail
+          rev=$(git rev-parse HEAD)
+          cd "$RUNNER_TEMP"
+          fastc new consumer
+          cd consumer
+          fastc add "file://$GITHUB_WORKSPACE" --rev "$rev" --name sqlite --yes
+          cp "$GITHUB_WORKSPACE/examples/quickstart.fc" src/main.fc
+          fastc run --cflags=-lsqlite3 | tee out.txt
+          grep -qx ada out.txt
+          grep -qx grace out.txt
