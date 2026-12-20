@@ -92,7 +92,7 @@ jobs:
       - name: Contract tests (each misuse must abort with a contract violation)
         working-directory: tests/contracts
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           fastc build --cc --cflags=-lsqlite3
           for c in column-before-step column-out-of-range column-after-done \
                    step-after-finalize double-close bind-index-zero; do
