@@ -6,7 +6,8 @@
 
 ## Requirements
 
-- fastC 1.3 or later.
+- fastC 1.5 or later. The package marks its FFI wrappers
+  `@panics(no_explicit)`, which fastC 1.4 and earlier cannot parse.
 - libsqlite3 3.37 or later with its development files, at link time:
   - Debian / Ubuntu: `apt install libsqlite3-dev`
   - Fedora: `dnf install sqlite-devel`
@@ -19,18 +20,12 @@
 fastc add https://github.com/fastc-lang/fastc-core-sqlite --name sqlite
 ```
 
-`--name sqlite` sets the module name you import (`mod sqlite;`). A module
-name cannot contain `-`, so on fastC 1.3 the default dependency name
-`fastc-core-sqlite` cannot be imported; from fastC 1.4 it can, as
-`mod fastc_core_sqlite;`.
+`--name sqlite` sets the module name you import (`mod sqlite;`). Without
+it the module is `mod fastc_core_sqlite;`.
 
-The package declares `link_libs = ["sqlite3"]`. fastC 1.4 and later link
-it automatically; fastC 1.3 ignores `link_libs`, so link explicitly there:
-
-```bash
-fastc run --cflags=-lsqlite3
-fastc build --cc --cflags=-lsqlite3
-```
+The package declares `link_libs = ["sqlite3"]`, so fastC links libsqlite3
+automatically. Passing `--cflags=-lsqlite3` as well, as the tests and CI
+do, is harmless.
 
 ## Example
 
@@ -130,8 +125,8 @@ of each handle.
   turns it on.
 
 `fastc add` shows the capabilities it finds in the package source
-(`CapFsRead`, `CapFsWrite`, and `Caps` from the test programs) and, from
-fastC 1.4, the library it links (`sqlite3`).
+(`CapFsRead`, `CapFsWrite`, and `Caps` from the test programs) and the
+library it links (`sqlite3`).
 
 ## SQL injection
 

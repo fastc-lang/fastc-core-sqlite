@@ -8,7 +8,7 @@ in the fastC prelude; a program gets it only through `fastc add`.
 
 ```bash
 fastc add https://github.com/fastc-lang/fastc-core-sqlite --name sqlite
-fastc run --cflags=-lsqlite3      # fastC 1.3; 1.4+ links sqlite3 itself
+fastc run                         # fastC >= 1.5; links sqlite3 via link_libs
 ```
 
 ```c
