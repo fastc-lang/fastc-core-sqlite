@@ -1,6 +1,6 @@
 # fastc-core-sqlite
 
-> **Status: installable (preview, 0.2.0).** `src/lib.fc` is a real package: FFI bindings to the system libsqlite3 with a safe, contract-checked layer on top. Add it with `fastc add`; it is not part of the compiler prelude. CI builds and runs it against the latest fastC release on every push and weekly. It has not been through the fastc-core audit cycle yet, and the API may change before 1.0.
+> **Status: installable (preview, 0.2.0).** `src/lib.fc` is a real package: FFI bindings to the system libsqlite3 with a safe, contract-checked layer on top. Add it with `fastc add`; it is not part of the compiler prelude. CI builds and runs it against the latest fastC release and against fastC main (built from source) on every push and weekly. It has not been through the fastc-core audit cycle yet, and the API may change before 1.0.
 >
 > *Correction (2026-12-19): earlier versions of this README said the implementation shipped in the fastC v1.0 prelude. It did not; this package is the first implementation.*
 
@@ -146,7 +146,9 @@ cd tests/contracts && fastc run --cflags=-lsqlite3 -- column-before-step   # mus
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) installs the
-latest fastC release (cosign-verified), checks that `src/lib.fc` has code,
+latest fastC release (cosign-verified), and in a second job builds fastC
+main from source so a compiler change that breaks this package shows up
+before it ships. Each job checks that `src/lib.fc` has code,
 type-checks and format-checks it, runs both test programs, and builds and
 runs `examples/quickstart.fc` in a fresh project made with `fastc new` and
 `fastc add`.

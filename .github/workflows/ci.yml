@@ -34,6 +34,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        # `release`: the latest fastC release, as users install it.
+        # `main`: fastC main built from source, so a change on main that
+        # breaks this package shows up before it ships in a release.
+        fastc: [release, main]
+    name: build (${{ matrix.os }}, fastC ${{ matrix.fastc }})
     runs-on: ${{ matrix.os }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -42,13 +47,31 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Rust (fastC main)
+        if: matrix.fastc == 'main'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - name: Build fastC main from source
+        if: matrix.fastc == 'main'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/fastc-lang/fastC "$RUNNER_TEMP/fastC"
+          cd "$RUNNER_TEMP/fastC"
+          echo "Building fastC main at $(git rev-parse HEAD)"
+          cargo build --locked --release -p fastc
+          echo "$RUNNER_TEMP/fastC/target/release" >> "$GITHUB_PATH"
+
       - name: Install cosign
+        if: matrix.fastc == 'release'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # The documented install recipe (fastC docs, getting-started/installation):
       # download the latest release, verify SHA256SUMS with cosign against
       # fastC's release workflow identity, then check the binary's hash.
       - name: Install the latest fastC release (cosign-verified)
+        if: matrix.fastc == 'release'
         run: |
           set -euo pipefail
           case "$RUNNER_OS-$RUNNER_ARCH" in
