@@ -31,6 +31,13 @@
 // SQL text is a C string (`cstr("...")`); values go through `?`
 // placeholders and the `bind_*` functions, never through string
 // building.
+//
+// No function here is marked `@panics(...)`. From fastC 1.5,
+// `@panics(never)` means "proven unable to trap", and the verifier does
+// not model `unsafe` FFI calls or struct field reads, so none of these
+// bodies can be proven. The pre-1.5 meaning (no explicit trap call) is
+// spelled `@panics(no_explicit)` from 1.5, which fastC 1.4 cannot parse;
+// it can go back on once the package requires fastC 1.5.
 
 extern "C" {
     unsafe fn sqlite3_open_v2(filename: rawm(u8), db: mref(rawm(u8)), flags: i32, vfs: raw(u8)) -> i32;
@@ -135,7 +142,6 @@ fn fail(code: i32) -> SqlError {
 
 /// The extended result code of `e`, as returned by SQLite.
 @purity(pure)
-@panics(never)
 pub fn error_code(e: SqlError) -> i32 {
     return e.code;
 }
@@ -143,7 +149,6 @@ pub fn error_code(e: SqlError) -> i32 {
 /// The primary result code of `e` (the low 8 bits of the extended code),
 /// for example 19 (SQLITE_CONSTRAINT) or 1 (SQLITE_ERROR).
 @purity(pure)
-@panics(never)
 @ensures((result >= 0) && (result <= 255))
 pub fn primary_code(e: SqlError) -> i32 {
     return (e.code & 255);
@@ -151,7 +156,6 @@ pub fn primary_code(e: SqlError) -> i32 {
 
 /// SQLite's generic English description of `e`, such as
 /// "constraint failed". Static storage; do not free.
-@panics(never)
 pub fn error_message(e: SqlError) -> raw(u8) {
     unsafe {
         return sqlite3_errstr(e.code);
@@ -162,7 +166,6 @@ pub fn error_message(e: SqlError) -> raw(u8) {
 /// "UNIQUE constraint failed: users.name". Valid until the next call on
 /// `db`; copy it with `str::from_cstr` to keep it.
 @requires(deref(db).open)
-@panics(never)
 pub fn last_message(db: ref(Db)) -> raw(u8) {
     unsafe {
         return sqlite3_errmsg(deref(db).handle);
@@ -252,7 +255,6 @@ pub fn open_memory() -> res(Db, SqlError) {
 /// fail. Closing twice is a contract violation.
 @requires(deref(db).open)
 @ensures(!deref(db).open)
-@panics(never)
 pub fn close(db: mref(Db)) -> void {
     unsafe {
         discard(sqlite3_close_v2(deref(db).handle));
@@ -281,7 +283,6 @@ pub fn exec(db: ref(Db), sql: raw(u8)) -> res(i64, SqlError) {
 
 /// Rows changed by the most recent INSERT, UPDATE or DELETE on `db`.
 @requires(deref(db).open)
-@panics(never)
 pub fn changes(db: ref(Db)) -> i64 {
     unsafe {
         return sqlite3_changes64(deref(db).handle);
@@ -290,7 +291,6 @@ pub fn changes(db: ref(Db)) -> i64 {
 
 /// The rowid of the most recent successful INSERT on `db` (0 if none).
 @requires(deref(db).open)
-@panics(never)
 pub fn last_insert_rowid(db: ref(Db)) -> i64 {
     unsafe {
         return sqlite3_last_insert_rowid(deref(db).handle);
@@ -324,7 +324,6 @@ pub fn prepare(db: ref(Db), sql: raw(u8)) -> res(Stmt, SqlError) {
 /// Release `s`. Finalizing twice is a contract violation.
 @requires(deref(s).live)
 @ensures(!deref(s).live)
-@panics(never)
 pub fn finalize(s: mref(Stmt)) -> void {
     unsafe {
         discard(sqlite3_finalize(deref(s).handle));
@@ -353,7 +352,6 @@ pub fn reset(s: mref(Stmt)) -> res(bool, SqlError) {
 
 /// Set every parameter of `s` back to NULL.
 @requires(deref(s).live)
-@panics(never)
 pub fn clear_bindings(s: mref(Stmt)) -> void {
     unsafe {
         discard(sqlite3_clear_bindings(deref(s).handle));
@@ -363,7 +361,6 @@ pub fn clear_bindings(s: mref(Stmt)) -> void {
 /// Number of `?` parameters in `s`. Parameters are numbered from 1.
 @requires(deref(s).live)
 @ensures(result >= 0)
-@panics(never)
 pub fn parameter_count(s: ref(Stmt)) -> i32 {
     unsafe {
         return sqlite3_bind_parameter_count(deref(s).handle);
@@ -381,7 +378,6 @@ fn bind_result(rc: i32) -> res(bool, SqlError) {
 /// `parameter_count` fails with SQLITE_RANGE (25).
 @requires(deref(s).live)
 @requires(index >= 1)
-@panics(never)
 pub fn bind_i64(s: mref(Stmt), index: i32, v: i64) -> res(bool, SqlError) {
     let rc: i32 = 0;
     unsafe {
@@ -393,7 +389,6 @@ pub fn bind_i64(s: mref(Stmt), index: i32, v: i64) -> res(bool, SqlError) {
 /// Bind a float to parameter `index` (1-based).
 @requires(deref(s).live)
 @requires(index >= 1)
-@panics(never)
 pub fn bind_f64(s: mref(Stmt), index: i32, v: f64) -> res(bool, SqlError) {
     let rc: i32 = 0;
     unsafe {
@@ -405,7 +400,6 @@ pub fn bind_f64(s: mref(Stmt), index: i32, v: f64) -> res(bool, SqlError) {
 /// Bind NULL to parameter `index` (1-based).
 @requires(deref(s).live)
 @requires(index >= 1)
-@panics(never)
 pub fn bind_null(s: mref(Stmt), index: i32) -> res(bool, SqlError) {
     let rc: i32 = 0;
     unsafe {
@@ -446,7 +440,6 @@ pub fn bind_text(s: mref(Stmt), index: i32, v: ref(Str)) -> res(bool, SqlError) 
 /// bytes.
 @requires(deref(s).live)
 @requires(index >= 1)
-@panics(never)
 pub fn bind_blob(s: mref(Stmt), index: i32, v: ref(Vec[u8])) -> res(bool, SqlError) {
     let n: usize = (deref(v)).len;
     if (n > cast(usize, 2147483647)) {
@@ -491,7 +484,6 @@ pub fn step(s: mref(Stmt)) -> res(bool, SqlError) {
 /// no data).
 @requires(deref(s).live)
 @ensures(result >= 0)
-@panics(never)
 pub fn column_count(s: ref(Stmt)) -> i32 {
     return deref(s).ncols;
 }
@@ -501,7 +493,6 @@ pub fn column_count(s: ref(Stmt)) -> i32 {
 @requires(deref(s).live && deref(s).has_row)
 @requires((col >= 0) && (col < deref(s).ncols))
 @ensures((result >= 1) && (result <= 5))
-@panics(never)
 pub fn column_type(s: ref(Stmt), col: i32) -> i32 {
     unsafe {
         return sqlite3_column_type(deref(s).handle, col);
@@ -511,7 +502,6 @@ pub fn column_type(s: ref(Stmt), col: i32) -> i32 {
 /// True when column `col` (0-based) in the current row is NULL.
 @requires(deref(s).live && deref(s).has_row)
 @requires((col >= 0) && (col < deref(s).ncols))
-@panics(never)
 pub fn column_is_null(s: ref(Stmt), col: i32) -> bool {
     let t: i32 = 0;
     unsafe {
@@ -524,7 +514,6 @@ pub fn column_is_null(s: ref(Stmt), col: i32) -> bool {
 /// SQLite's rules (NULL is 0, text is parsed, floats are truncated).
 @requires(deref(s).live && deref(s).has_row)
 @requires((col >= 0) && (col < deref(s).ncols))
-@panics(never)
 pub fn column_i64(s: ref(Stmt), col: i32) -> i64 {
     unsafe {
         return sqlite3_column_int64(deref(s).handle, col);
@@ -534,7 +523,6 @@ pub fn column_i64(s: ref(Stmt), col: i32) -> i64 {
 /// Column `col` (0-based) of the current row as a float (NULL is 0.0).
 @requires(deref(s).live && deref(s).has_row)
 @requires((col >= 0) && (col < deref(s).ncols))
-@panics(never)
 pub fn column_f64(s: ref(Stmt), col: i32) -> f64 {
     unsafe {
         return sqlite3_column_double(deref(s).handle, col);
