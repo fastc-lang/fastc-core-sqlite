@@ -1,8 +1,0 @@
-[package]
-name = "fastc-core-sqlite"
-version = "0.2.0"
-type = "library"
-fastc = ">=1.5"
-
-[build]
-link_libs = ["sqlite3"]
