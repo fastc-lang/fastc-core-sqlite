@@ -18,7 +18,9 @@ jobs:
   lib-has-code:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: src/lib.fc contains code, not only comments
         run: |
           code=$(grep -cvE '^[[:space:]]*((//|/\*|\*).*)?$' src/lib.fc || true)
@@ -43,9 +45,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Rust (fastC main)
         if: matrix.fastc == 'main'

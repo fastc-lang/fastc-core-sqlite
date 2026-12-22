@@ -1,5 +1,7 @@
 # fastc-core-sqlite
 
+[![CI](https://github.com/fastc-lang/fastc-core-sqlite/actions/workflows/ci.yml/badge.svg)](https://github.com/fastc-lang/fastc-core-sqlite/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fastc-lang/fastc-core-sqlite?sort=semver)](https://github.com/fastc-lang/fastc-core-sqlite/releases) [![License](https://img.shields.io/github/license/fastc-lang/fastc-core-sqlite)](LICENSE)
+
 > **Status: installable (preview, 0.2.0).** `src/lib.fc` is a real package: FFI bindings to the system libsqlite3 with a safe, contract-checked layer on top. Add it with `fastc add`; it is not part of the compiler prelude. CI builds and runs it against the latest fastC release and against fastC main (built from source) on every push and weekly. It has not been through the fastc-core audit cycle yet, and the API may change before 1.0.
 >
 > *Correction (2026-12-19): earlier versions of this README said the implementation shipped in the fastC v1.0 prelude. It did not; this package is the first implementation.*
@@ -157,6 +159,12 @@ runs `examples/quickstart.fc` in a fresh project made with `fastc new` and
   pointer from an integer. Every fastC target passes pointers and
   pointer-sized integers the same way.
 - Connections report extended result codes.
+
+## Releasing
+
+1. Update `CHANGELOG.md`: move the `[Unreleased]` entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading, and bump `version` in `fastc.toml`.
+2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) creates the GitHub Release with that changelog section as its notes. It fails if the section is missing.
 
 ## License
 
